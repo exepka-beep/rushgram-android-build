@@ -676,6 +676,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int addToGroupButtonRow;
     private int addToGroupInfoRow;
     private int premiumRow;
+    private int walletRow;
     private int starsRow;
     private int tonRow;
     private int businessRow;
@@ -4590,6 +4591,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 presentFragment(new StarsIntroActivity());
             } else if (position == tonRow) {
                 presentFragment(new TONIntroActivity());
+            } else if (position == walletRow) {
+                presentFragment(new org.telegram.ui.Wallet.WalletActivity());
             } else if (position == businessRow) {
                 presentFragment(new PremiumPreviewFragment(PremiumPreviewFragment.FEATURES_BUSINESS, "settings"));
             } else if (position == premiumGiftingRow) {
@@ -9571,6 +9574,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         updateProfileData(true);
+        if (!org.telegram.owpengram.OwpengramServers.serverIsOfficialTelegram(currentAccount)) {
+            org.telegram.ui.Wallet.WalletController.getInstance(currentAccount).loadState(() -> {
+                if (listAdapter != null) {
+                    listAdapter.notifyDataSetChanged();
+                }
+            });
+        }
         fixLayout();
         if (nameTextView[1] != null) {
             setParentActivityTitle(nameTextView[1].getText());
@@ -10471,6 +10481,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         notificationRow = -1;
         languageRow = -1;
         premiumRow = -1;
+        walletRow = -1;
         starsRow = -1;
         tonRow = -1;
         businessRow = -1;
@@ -10665,6 +10676,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 StarsController.getInstance(currentAccount, true).getBalance();
                 if (serverPremium && (ApplicationLoader.isBetaBuild() || ApplicationLoader.isStandaloneBuild() || ApplicationLoader.isHuaweiStoreBuild() || (StarsController.getInstance(currentAccount, true).balanceAvailable() && (StarsController.getInstance(currentAccount, true).hasTransactions() || StarsController.getInstance(currentAccount, true).getBalance().positive())))) {
                     tonRow = rowCount++;
+                }
+                if (!org.telegram.owpengram.OwpengramServers.serverIsOfficialTelegram(currentAccount)) {
+                    walletRow = rowCount++;
                 }
                 if (serverPremium && !getMessagesController().premiumFeaturesBlocked()) {
                     businessRow = rowCount++;
@@ -13890,6 +13904,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         long balance = c.getBalance().amount;
                         textCell.setTextAndValueAndIcon(LocaleController.getString(R.string.MenuTelegramStars), c.balanceAvailable() && balance > 0 ? StarsIntroActivity.formatStarsAmount(c.getBalance(), 0.85f, ' ') : "", new AnimatedEmojiDrawable.WrapSizeDrawable(PremiumGradient.getInstance().goldenStarMenuDrawable, dp(24), dp(24)), true);
                         textCell.setImageLeft(23);
+                    } else if (position == walletRow) {
+                        org.telegram.ui.Wallet.WalletController wc = org.telegram.ui.Wallet.WalletController.getInstance(currentAccount);
+                        String balanceText = wc.hasState() ? org.telegram.ui.Wallet.WalletController.formatGram(wc.gramBalance) : "";
+                        textCell.setTextAndValue("Баланс", balanceText, true);
                     } else if (position == tonRow) {
                         StarsController c = StarsController.getTonInstance(currentAccount);
                         long balance = c.getBalance().amount;
@@ -14289,13 +14307,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 int position = holder.getAdapterPosition();
                 return position == notificationRow || position == numberRow || position == privacyRow ||
                         position == languageRow || position == setUsernameRow || position == bioRow ||
-                        position == versionRow || position == dataRow || position == chatRow ||
+                        position == versionRow || position == dataRow || position == chatRow || position == walletRow ||
                         position == questionRow || position == devicesRow || position == filtersRow || position == stickersRow ||
                         position == faqRow || position == policyRow || position == owpengramRow || position == sendLogsRow || position == sendLastLogsRow ||
                         position == clearLogsRow || position == switchBackendRow || position == setAvatarRow ||
                         position == addToGroupButtonRow || position == premiumRow || position == premiumGiftingRow ||
                         position == businessRow || position == liteModeRow || position == birthdayRow || position == channelRow ||
-                        position == starsRow || position == tonRow || position == linkedCommunityRow;
+                        position == starsRow || position == tonRow || position == walletRow || position == linkedCommunityRow;
             }
             if (holder.itemView instanceof UserCell) {
                 UserCell userCell = (UserCell) holder.itemView;
@@ -14341,7 +14359,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     position == clearLogsRow || position == switchBackendRow || position == setAvatarRow || position == addToGroupButtonRow ||
                     position == addToContactsRow || position == liteModeRow || position == premiumGiftingRow || position == businessRow ||
                     position == botStarsBalanceRow || position == botTonBalanceRow || position == channelBalanceRow || position == botPermissionLocation ||
-                    position == botPermissionBiometry || position == botPermissionEmojiStatus || position == tonRow
+                    position == botPermissionBiometry || position == botPermissionEmojiStatus || position == tonRow || position == walletRow
             ) {
                 return VIEW_TYPE_TEXT;
             } else if (position == notificationsDividerRow) {
