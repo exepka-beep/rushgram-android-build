@@ -10712,7 +10712,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 versionRow = rowCount++;
             } else {
-                if (user != null && UserObject.isUserSelf(user) && !org.telegram.owpengram.OwpengramServers.serverIsOfficialTelegram(currentAccount)) {
+                if ((myProfile || (user != null && UserObject.isUserSelf(user))) && !org.telegram.owpengram.OwpengramServers.serverIsOfficialTelegram(currentAccount)) {
                     // Two compact balance badges directly under the profile
                     // action buttons (camera / edit / settings).
                     walletBadgesRow = rowCount++;
@@ -14332,7 +14332,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         position == clearLogsRow || position == switchBackendRow || position == setAvatarRow ||
                         position == addToGroupButtonRow || position == premiumRow || position == premiumGiftingRow ||
                         position == businessRow || position == liteModeRow || position == birthdayRow || position == channelRow ||
-                        position == starsRow || position == tonRow || position == linkedCommunityRow;
+                        position == starsRow || position == tonRow || position == linkedCommunityRow || position == walletBadgesRow;
             }
             if (holder.itemView instanceof UserCell) {
                 UserCell userCell = (UserCell) holder.itemView;
