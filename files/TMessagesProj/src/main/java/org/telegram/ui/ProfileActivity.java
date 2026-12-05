@@ -676,7 +676,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int addToGroupButtonRow;
     private int addToGroupInfoRow;
     private int premiumRow;
-    private int walletRow;
+    private int walletBadgesRow;
     private int starsRow;
     private int tonRow;
     private int businessRow;
@@ -4591,13 +4591,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 presentFragment(new StarsIntroActivity());
             } else if (position == tonRow) {
                 presentFragment(new TONIntroActivity());
-            } else if (position == walletRow) {
+            } else if (position == walletBadgesRow) {
                 presentFragment(new org.telegram.ui.Wallet.WalletActivity());
             } else if (position == businessRow) {
                 presentFragment(new PremiumPreviewFragment(PremiumPreviewFragment.FEATURES_BUSINESS, "settings"));
             } else if (position == premiumGiftingRow) {
                 UserSelectorBottomSheet.open(0, BirthdayController.getInstance(currentAccount).getState());
             } else if (position == botPermissionLocation) {
+                if (botLocation != null) {
+                    botLocation.setGranted(!botLocation.granted(), () -> {
+                        ((TextCell) view).setChecked(botLocation.granted());
+                    });
+                }
+            } else if (position == botPermissionBiometry) {
                 if (botLocation != null) {
                     botLocation.setGranted(!botLocation.granted(), () -> {
                         ((TextCell) view).setChecked(botLocation.granted());
@@ -9580,6 +9586,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     listAdapter.notifyDataSetChanged();
                 }
             });
+            org.telegram.ui.Stars.StarsController.getInstance(currentAccount).getBalance();
         }
         fixLayout();
         if (nameTextView[1] != null) {
@@ -10481,7 +10488,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         notificationRow = -1;
         languageRow = -1;
         premiumRow = -1;
-        walletRow = -1;
+        walletBadgesRow = -1;
         starsRow = -1;
         tonRow = -1;
         businessRow = -1;
@@ -10677,9 +10684,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (org.telegram.owpengram.OwpengramServers.serverIsOfficialTelegram(currentAccount) && serverPremium && (ApplicationLoader.isBetaBuild() || ApplicationLoader.isStandaloneBuild() || ApplicationLoader.isHuaweiStoreBuild() || (StarsController.getInstance(currentAccount, true).balanceAvailable() && (StarsController.getInstance(currentAccount, true).hasTransactions() || StarsController.getInstance(currentAccount, true).getBalance().positive())))) {
                     tonRow = rowCount++;
                 }
-                if (!org.telegram.owpengram.OwpengramServers.serverIsOfficialTelegram(currentAccount)) {
-                    walletRow = rowCount++;
-                }
                 if (serverPremium && !getMessagesController().premiumFeaturesBlocked()) {
                     businessRow = rowCount++;
                 }
@@ -10708,6 +10712,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 versionRow = rowCount++;
             } else {
+                if (user != null && UserObject.isUserSelf(user) && !org.telegram.owpengram.OwpengramServers.serverIsOfficialTelegram(currentAccount)) {
+                    // Two compact balance badges directly under the profile
+                    // action buttons (camera / edit / settings).
+                    walletBadgesRow = rowCount++;
+                }
                 String username = UserObject.getPublicUsername(user);
                 boolean hasInfo = userInfo != null && !TextUtils.isEmpty(userInfo.about) || user != null && !TextUtils.isEmpty(username);
                 boolean hasPhone = user != null && (!TextUtils.isEmpty(user.phone) || !TextUtils.isEmpty(vcardPhone));
@@ -13134,7 +13143,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 VIEW_TYPE_TEXT_DETAIL_MULTILINE_2 = 30,
                 VIEW_TYPE_EMPTY2 = 31,
                 VIEW_TYPE_TEXT2 = 32,
-                VIEW_TYPE_LINKED_COMMUNITY = 33
+                VIEW_TYPE_LINKED_COMMUNITY = 33,
+                VIEW_TYPE_WALLET_BADGES = 34
                         ;
 
         private Context mContext;
@@ -13201,6 +13211,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             return dontApplyPeerColor(color, false);
                         }
                     };
+                    break;
+                }
+                case VIEW_TYPE_WALLET_BADGES: {
+                    org.telegram.ui.Wallet.WalletBadgesCell cell = new org.telegram.ui.Wallet.WalletBadgesCell(mContext, currentAccount, resourcesProvider, stars -> {
+                        android.os.Bundle args = new android.os.Bundle();
+                        args.putInt("page", stars ? 1 : 0);
+                        presentFragment(new org.telegram.ui.Wallet.WalletActivity(args));
+                    });
+                    view = cell;
                     break;
                 }
                 case VIEW_TYPE_DIVIDER: {
@@ -13718,11 +13737,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         textView.setText(sb);
                     }
                     break;
+                case VIEW_TYPE_WALLET_BADGES:
+                    ((org.telegram.ui.Wallet.WalletBadgesCell) holder.itemView).bind();
+                    break;
                 case VIEW_TYPE_PREMIUM_TEXT_CELL:
                 case VIEW_TYPE_STARS_TEXT_CELL:
                 case VIEW_TYPE_TEXT:
-                    TextCell textCell = (TextCell) holder.itemView;
-                    textCell.setColors(Theme.key_windowBackgroundWhiteGrayIcon, Theme.key_windowBackgroundWhiteBlackText);
+                    TextCell textCell = (TextCell) holder.itemView;                    textCell.setColors(Theme.key_windowBackgroundWhiteGrayIcon, Theme.key_windowBackgroundWhiteBlackText);
                     textCell.setTag(Theme.key_windowBackgroundWhiteBlackText);
                     if (position == settingsTimerRow) {
                         TLRPC.EncryptedChat encryptedChat = getMessagesController().getEncryptedChat(DialogObject.getEncryptedChatId(dialogId));
@@ -13904,10 +13925,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         long balance = c.getBalance().amount;
                         textCell.setTextAndValueAndIcon(LocaleController.getString(R.string.MenuTelegramStars), c.balanceAvailable() && balance > 0 ? StarsIntroActivity.formatStarsAmount(c.getBalance(), 0.85f, ' ') : "", new AnimatedEmojiDrawable.WrapSizeDrawable(PremiumGradient.getInstance().goldenStarMenuDrawable, dp(24), dp(24)), true);
                         textCell.setImageLeft(23);
-                    } else if (position == walletRow) {
-                        org.telegram.ui.Wallet.WalletController wc = org.telegram.ui.Wallet.WalletController.getInstance(currentAccount);
-                        String balanceText = wc.hasState() ? org.telegram.ui.Wallet.WalletController.formatGram(wc.gramBalance) : "";
-                        textCell.setTextAndValue("Баланс", balanceText, true);
+                    } else if (position == walletBadgesRow) {
+                        // Rendered by VIEW_TYPE_WALLET_BADGES, not a TextCell.
                     } else if (position == tonRow) {
                         StarsController c = StarsController.getTonInstance(currentAccount);
                         long balance = c.getBalance().amount;
@@ -14307,13 +14326,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 int position = holder.getAdapterPosition();
                 return position == notificationRow || position == numberRow || position == privacyRow ||
                         position == languageRow || position == setUsernameRow || position == bioRow ||
-                        position == versionRow || position == dataRow || position == chatRow || position == walletRow ||
+                        position == versionRow || position == dataRow || position == chatRow ||
                         position == questionRow || position == devicesRow || position == filtersRow || position == stickersRow ||
                         position == faqRow || position == policyRow || position == owpengramRow || position == sendLogsRow || position == sendLastLogsRow ||
                         position == clearLogsRow || position == switchBackendRow || position == setAvatarRow ||
                         position == addToGroupButtonRow || position == premiumRow || position == premiumGiftingRow ||
                         position == businessRow || position == liteModeRow || position == birthdayRow || position == channelRow ||
-                        position == starsRow || position == tonRow || position == walletRow || position == linkedCommunityRow;
+                        position == starsRow || position == tonRow || position == linkedCommunityRow;
             }
             if (holder.itemView instanceof UserCell) {
                 UserCell userCell = (UserCell) holder.itemView;
@@ -14338,6 +14357,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         public int getItemViewType(int position) {
+            if (position == walletBadgesRow) {
+                return VIEW_TYPE_WALLET_BADGES;
+            }
             if (position == infoHeaderRow || position == membersHeaderRow || position == settingsSectionRow2 ||
                     position == numberSectionRow || position == helpHeaderRow || position == debugHeaderRow || position == botPermissionsHeader) {
                 return VIEW_TYPE_HEADER;
@@ -14359,7 +14381,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     position == clearLogsRow || position == switchBackendRow || position == setAvatarRow || position == addToGroupButtonRow ||
                     position == addToContactsRow || position == liteModeRow || position == premiumGiftingRow || position == businessRow ||
                     position == botStarsBalanceRow || position == botTonBalanceRow || position == channelBalanceRow || position == botPermissionLocation ||
-                    position == botPermissionBiometry || position == botPermissionEmojiStatus || position == tonRow || position == walletRow
+                    position == botPermissionBiometry || position == botPermissionEmojiStatus || position == tonRow
             ) {
                 return VIEW_TYPE_TEXT;
             } else if (position == notificationsDividerRow) {

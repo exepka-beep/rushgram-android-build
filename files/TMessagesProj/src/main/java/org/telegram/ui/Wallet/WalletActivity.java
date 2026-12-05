@@ -1,5 +1,6 @@
 package org.telegram.ui.Wallet;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -11,15 +12,17 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.OvershootInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -31,7 +34,9 @@ import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.Components.ViewPagerFixed;
 import org.telegram.ui.ContactsActivity;
 import org.telegram.ui.Stars.StarsController;
@@ -46,28 +51,40 @@ import java.util.Locale;
 /**
  * «Деньги» — the RushGram wallet.
  *
- * <p>Two swipeable cards, GRAM and STARS, each with a real balance, a send
- * action and a short ledger history. The design follows the reference
- * screenshots: a large gradient card, quick actions and transaction rows.</p>
+ * <p>Two swipeable cards, GRAM and STARS. Each card opens with a spring
+ * animation, expands on tap, and each carries the real balance, quick
+ * actions and a short ledger history.</p>
  */
 public class WalletActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
 
-    private static final int PAGE_GRAM = 0;
-    private static final int PAGE_STARS = 1;
+    public static final int PAGE_GRAM = 0;
+    public static final int PAGE_STARS = 1;
 
-    private static final int GRAM_TOP = 0xFF2E9BFF;
+    private static final int GRAM_TOP = 0xFF3AA0FF;
     private static final int GRAM_BOTTOM = 0xFF0A5BD8;
-    private static final int STAR_TOP = 0xFFF4B740;
+    private static final int STAR_TOP = 0xFFF7C458;
     private static final int STAR_BOTTOM = 0xFFE07A12;
 
     private ViewPagerFixed pager;
     private ViewPagerFixed.TabsView tabsView;
     private final ArrayList<WalletPage> pages = new ArrayList<>();
     private WalletController controller;
+    private int initialPage;
+
+    public WalletActivity() {
+        super();
+    }
+
+    public WalletActivity(Bundle args) {
+        super(args);
+    }
 
     @Override
     public boolean onFragmentCreate() {
         controller = WalletController.getInstance(currentAccount);
+        if (arguments != null) {
+            initialPage = arguments.getInt("page", PAGE_GRAM);
+        }
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.starBalanceUpdated);
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.starTransactionsLoaded);
         return super.onFragmentCreate();
@@ -97,7 +114,16 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
         FrameLayout root = new FrameLayout(context);
         root.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
 
-        pager = new ViewPagerFixed(context, resourceProvider);
+        pager = new ViewPagerFixed(context, resourceProvider) {
+            @Override
+            protected void onTabPageSelected(int position) {
+                super.onTabPageSelected(position);
+                WalletPage page = pageAt(position);
+                if (page != null) {
+                    page.playOpenAnimation(true);
+                }
+            }
+        };
         pager.setAdapter(new ViewPagerFixed.Adapter() {
             @Override
             public int getItemCount() {
@@ -141,8 +167,21 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
         root.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 44, Gravity.TOP | Gravity.FILL_HORIZONTAL));
         root.addView(pager, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL, 0, 44, 0, 0));
 
+        if (initialPage != PAGE_GRAM) {
+            pager.setPosition(initialPage);
+        }
+
         loadAll();
         return fragmentView = root;
+    }
+
+    private WalletPage pageAt(int position) {
+        for (int i = 0; i < pages.size(); i++) {
+            if (pages.get(i).type == position) {
+                return pages.get(i);
+            }
+        }
+        return null;
     }
 
     private void loadAll() {
@@ -184,15 +223,12 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
     }
 
     private void showTransferSheet(TLRPC.User user, boolean stars) {
-        if (user == null) {
+        if (user == null || getContext() == null) {
             return;
         }
-        Context context = getContext();
-        if (context == null) {
-            return;
-        }
-        BottomSheet.Builder builder = new BottomSheet.Builder(context, false, resourceProvider);
-        BottomSheet[] sheet = new BottomSheet[1];
+        final Context context = getContext();
+        final BottomSheet.Builder builder = new BottomSheet.Builder(context, true, resourceProvider);
+        final BottomSheet[] sheet = new BottomSheet[1];
 
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -217,6 +253,7 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
         amountInput.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
         amountInput.setTextSize(17);
         amountInput.setSingleLine(true);
+        amountInput.setFocusableInTouchMode(true);
         amountInput.setInputType(stars
                 ? InputType.TYPE_CLASS_NUMBER
                 : InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -253,6 +290,7 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
         sendButton.setTextColor(0xFFFFFFFF);
         sendButton.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(12), getThemedColor(Theme.key_featuredStickers_addButton)));
         sendButton.setPadding(AndroidUtilities.dp(12), AndroidUtilities.dp(14), AndroidUtilities.dp(12), AndroidUtilities.dp(14));
+        ScaleStateListAnimator.apply(sendButton, 0.02f, 1.2f);
         content.addView(sendButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         final long availableStars = StarsController.getInstance(currentAccount).getBalance().amount;
@@ -352,8 +390,19 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
         builder.setCustomView(content);
         sheet[0] = builder.create();
         sheet[0].useBackgroundTopPadding = false;
+        sheet[0].setFocusable(true);
         sheet[0].show();
-        amountInput.requestFocus();
+        // The sheet is a separate window: request the field only after the
+        // window is attached, otherwise the IME has nothing to bind to and the
+        // keyboard never opens.
+        amountInput.post(() -> {
+            amountInput.requestFocus();
+            AndroidUtilities.showKeyboard(amountInput);
+        });
+        sheet[0].setOnShowListener(d -> amountInput.postDelayed(() -> {
+            amountInput.requestFocus();
+            AndroidUtilities.showKeyboard(amountInput);
+        }, 220));
     }
 
     private static void showSheetError(TextView view, String text) {
@@ -367,8 +416,12 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
 
     private class WalletPage extends ScrollView {
 
-        private final int type;
+        final int type;
         private final LinearLayout content;
+        private FrameLayout card;
+        private LinearLayout cardDetails;
+        private boolean expanded;
+        private boolean animationPlayed;
 
         WalletPage(Context context, int type) {
             super(context);
@@ -388,7 +441,13 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
             content.removeAllViews();
             Context context = getContext();
 
-            content.addView(makeCard(context), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 190, 0, 0, 0, 16));
+            cardDetails = null;
+            expanded = false;
+
+            card = makeCard(context);
+            ScaleStateListAnimator.apply(card, 0.015f, 1.15f);
+            card.setOnClickListener(v -> toggleCard());
+            content.addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 190, 0, 0, 0, 16));
 
             LinearLayout actions = new LinearLayout(context);
             actions.setOrientation(LinearLayout.HORIZONTAL);
@@ -407,7 +466,7 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
             section.setText("Транзакции");
             section.setTextSize(13);
             section.setTypeface(medium());
-            section.setTextColor(type == PAGE_GRAM ? 0xFF2E9BFF : 0xFFE07A12);
+            section.setTextColor(type == PAGE_GRAM ? GRAM_TOP : 0xFFE07A12);
             content.addView(section, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 10));
 
             if (type == PAGE_GRAM) {
@@ -415,6 +474,79 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
             } else {
                 bindStarsHistory(context);
             }
+
+            if (!animationPlayed) {
+                animationPlayed = true;
+                playOpenAnimation(false);
+            }
+        }
+
+        void playOpenAnimation(boolean fromSwipe) {
+            if (card == null) {
+                return;
+            }
+            card.animate().cancel();
+            if (fromSwipe) {
+                card.setScaleX(0.94f);
+                card.setScaleY(0.94f);
+                card.setAlpha(0.4f);
+                card.setTranslationY(AndroidUtilities.dp(10));
+                card.animate()
+                        .scaleX(1f).scaleY(1f)
+                        .alpha(1f)
+                        .translationY(0)
+                        .setDuration(320)
+                        .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
+                        .start();
+            } else {
+                card.setScaleX(0.9f);
+                card.setScaleY(0.9f);
+                card.setAlpha(0f);
+                card.setTranslationY(AndroidUtilities.dp(26));
+                card.animate()
+                        .scaleX(1f).scaleY(1f)
+                        .alpha(1f)
+                        .translationY(0)
+                        .setInterpolator(new OvershootInterpolator(0.9f))
+                        .setDuration(420)
+                        .start();
+                content.setAlpha(0f);
+                content.setTranslationY(AndroidUtilities.dp(18));
+                content.animate()
+                        .alpha(1f)
+                        .translationY(0)
+                        .setDuration(300)
+                        .setStartDelay(60)
+                        .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
+                        .start();
+            }
+        }
+
+        private void toggleCard() {
+            if (cardDetails == null) {
+                return;
+            }
+            expanded = !expanded;
+            final int from = card.getLayoutParams().height == LayoutHelper.WRAP_CONTENT
+                    ? card.getMeasuredHeight() : card.getLayoutParams().height;
+            final int to = expanded ? AndroidUtilities.dp(300) : AndroidUtilities.dp(190);
+
+            cardDetails.animate().cancel();
+            cardDetails.animate()
+                    .alpha(expanded ? 1f : 0f)
+                    .translationY(expanded ? 0 : AndroidUtilities.dp(8))
+                    .setDuration(expanded ? 240 : 140)
+                    .start();
+
+            ValueAnimator animator = ValueAnimator.ofInt(from, to);
+            animator.setDuration(320);
+            animator.setInterpolator(expanded ? CubicBezierInterpolator.EASE_OUT_QUINT : CubicBezierInterpolator.EASE_BOTH);
+            animator.addUpdateListener(a -> {
+                ViewGroup.LayoutParams lp = card.getLayoutParams();
+                lp.height = (int) a.getAnimatedValue();
+                card.setLayoutParams(lp);
+            });
+            animator.start();
         }
 
         private View makeCard(Context context) {
@@ -424,6 +556,16 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
                     : new int[]{STAR_TOP, STAR_BOTTOM});
             bg.setCornerRadius(AndroidUtilities.dp(20));
             card.setBackground(bg);
+            card.setClipToOutline(false);
+
+            ImageView watermark = new ImageView(context);
+            watermark.setImageResource(type == PAGE_GRAM ? R.drawable.settings_gram_24 : R.drawable.settings_stars);
+            watermark.setColorFilter(0x22FFFFFF);
+            watermark.setScaleX(6f);
+            watermark.setScaleY(6f);
+            watermark.setTranslationX(AndroidUtilities.dp(120));
+            watermark.setTranslationY(AndroidUtilities.dp(40));
+            card.addView(watermark, LayoutHelper.createFrame(24, 24, Gravity.RIGHT | Gravity.TOP, 0, 10, 8, 0));
 
             TextView asset = new TextView(context);
             asset.setText(type == PAGE_GRAM ? "GRAM" : "STARS");
@@ -436,8 +578,7 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
             if (type == PAGE_GRAM) {
                 balance.setText(controller.hasState() ? WalletController.formatGram(controller.gramBalance) : "0,00 GRAM");
             } else {
-                long amount = StarsController.getInstance(currentAccount).getBalance().amount;
-                balance.setText(WalletController.formatStars(amount));
+                balance.setText(WalletController.formatStars(StarsController.getInstance(currentAccount).getBalance().amount));
             }
             balance.setTextSize(28);
             balance.setTypeface(medium());
@@ -464,6 +605,39 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
             hint.setTextColor(0x88FFFFFF);
             card.addView(hint, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.BOTTOM, 20, 0, 20, 18));
 
+            LinearLayout details = new LinearLayout(context);
+            details.setOrientation(LinearLayout.VERTICAL);
+            details.setAlpha(0f);
+            details.setTranslationY(AndroidUtilities.dp(8));
+
+            View divider = new View(context);
+            divider.setBackgroundColor(0x33FFFFFF);
+            details.addView(divider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 0, 16, 0, 14));
+
+            TextView detailTitle = new TextView(context);
+            detailTitle.setText(type == PAGE_GRAM ? "Открытый баланс в сети RushGram" : "Звёзды для подарков и переводов");
+            detailTitle.setTextSize(13);
+            detailTitle.setTextColor(0xCCFFFFFF);
+            details.addView(detailTitle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
+
+            TextView detailAction = new TextView(context);
+            detailAction.setText(type == PAGE_GRAM ? "Отправить GRAM" : "Отправить Stars");
+            detailAction.setTextSize(14);
+            detailAction.setTypeface(medium());
+            detailAction.setTextColor(0xFFFFFFFF);
+            GradientDrawable btn = new GradientDrawable();
+            btn.setColor(0x33FFFFFF);
+            btn.setCornerRadius(AndroidUtilities.dp(10));
+            detailAction.setBackground(btn);
+            detailAction.setGravity(Gravity.CENTER);
+            detailAction.setPadding(AndroidUtilities.dp(12), AndroidUtilities.dp(10), AndroidUtilities.dp(12), AndroidUtilities.dp(10));
+            ScaleStateListAnimator.apply(detailAction, 0.02f, 1.2f);
+            detailAction.setOnClickListener(v -> pickRecipient(type == PAGE_STARS));
+            details.addView(detailAction, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+            card.addView(details, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP, 20, 190, 20, 0));
+            cardDetails = details;
+
             return card;
         }
 
@@ -473,11 +647,12 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
             button.setGravity(Gravity.CENTER_HORIZONTAL);
             button.setPadding(0, AndroidUtilities.dp(12), 0, AndroidUtilities.dp(12));
             button.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(14), getThemedColor(Theme.key_windowBackgroundWhite)));
+            ScaleStateListAnimator.apply(button, 0.03f, 1.2f);
             button.setOnClickListener(listener);
 
-            android.widget.ImageView image = new android.widget.ImageView(context);
+            ImageView image = new ImageView(context);
             image.setImageResource(icon);
-            image.setColorFilter(type == PAGE_GRAM ? 0xFF2E9BFF : 0xFFE07A12);
+            image.setColorFilter(type == PAGE_GRAM ? GRAM_TOP : 0xFFE07A12);
             button.addView(image, LayoutHelper.createLinear(24, 24, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 8));
 
             TextView text = new TextView(context);
@@ -564,7 +739,7 @@ public class WalletActivity extends BaseFragment implements NotificationCenter.N
         sign.setText(incoming ? "+" : "−");
         sign.setTextSize(18);
         sign.setTypeface(medium());
-        sign.setTextColor(type == PAGE_GRAM ? 0xFF2E9BFF : 0xFFE07A12);
+        sign.setTextColor(type == PAGE_GRAM ? GRAM_TOP : 0xFFE07A12);
         sign.setGravity(Gravity.CENTER);
         avatarBox.addView(sign, LayoutHelper.createFrame(40, 40, Gravity.CENTER));
         row.addView(avatarBox, LayoutHelper.createLinear(40, 40, Gravity.CENTER_VERTICAL, 0, 0, 12, 0));
